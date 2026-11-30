@@ -2312,7 +2312,7 @@ export class AccountManager {
         const needed = [...e.advisors.values()].some(advisor => {
           if (e.preferred && e.provider === 'codex') {
             const credit = this._pickCodexCreditAccount(partition, e.model, advisor, e.provider);
-            return !!credit && credit.account === e.account && credit.fallback && credit.paid === e.paid;
+            return !!credit && credit.account === e.account && credit.paid === e.paid;
           }
           const manual = this._manualSelection(partition, e.model, advisor, e.provider);
           if (manual?.fallback && manual.account === e.account) return true;
@@ -2370,7 +2370,7 @@ export class AccountManager {
     const selectedAdvisor = reach && reach.eligible < reach.of ? null : advisorModel;
     const credit = this._pickCodexCreditAccount(excluded, model, selectedAdvisor, provider);
     if (credit) {
-      if (credit.fallback) this._noteFallback(this._cursorKey(model, null, provider), credit, model, true, selectedAdvisor, true);
+      this._noteFallback(this._cursorKey(model, null, provider), credit, model, true, selectedAdvisor, true);
       return credit.account;
     }
     const extra = this._preferredExtraUsage(excluded, model, selectedAdvisor, provider);
@@ -2561,13 +2561,7 @@ export class AccountManager {
     }
     const provider = this._selectingProvider ?? DEFAULT_PROVIDER;
     const credit = this._pickCodexCreditAccount(exclude, model, advisorModel, provider);
-    if (credit) {
-      if (credit.fallback) return this._activateFallback(credit, exclude, model, provider, advisorModel, true);
-      const { account } = credit;
-      if (this._previousCursor(model, advisorModel) !== account.index) this._beginRamp(account);
-      if (this.currentIndex !== account.index && !this._currentBarredOnlyFor(model, advisorModel, exclude)) this._setCurrent(account);
-      return account;
-    }
+    if (credit) return this._activateFallback(credit, exclude, model, provider, advisorModel, true);
     // Session-affinity distribution (opt-in): keep a conversation on its pinned
     // account for cache reuse, and route a new one to the least-loaded account.
     // The unit is the conversation rather than the client session because one
@@ -4038,14 +4032,15 @@ export class AccountManager {
     return model ? ` for "${safeLine(model, 64)}"` : '';
   }
 
-  /** Prefer verified Codex credit budgets before ordinary rotation. A paid
-   * pick comes first; otherwise spend that account's included quota all the
-   * way to its upstream limit. Reuse the normal and fallback eligibility gates.
+  /** Select a Codex fallback account by priority tier: within the best tier that
+   * holds a spendable credit budget, exhaust all included quota (including past
+   * the switch threshold up to 100%) before spending credits in that tier, and
+   * spend that tier's credits before moving to lower-priority tiers.
    * @param {Set<number>|null} exclude
    * @param {string|null} model
    * @param {string|null} advisorModel
    * @param {string} provider
-   * @returns {{account: Record<string, any>, paid: boolean, fallback: boolean}|null}
+   * @returns {{account: Record<string, any>, paid: boolean}|null}
    */
   _pickCodexCreditAccount(exclude, model, advisorModel, provider) {
     if (provider !== 'codex' || !this.accounts.some(a => a.codexCredits?.enabled)) return null;
@@ -4056,25 +4051,39 @@ export class AccountManager {
     if (!this.distributeSessions && manual && this._isManualChoice(manual, provider) && !exclude?.has(manual.index)
         && this._isAvailable(manual, model, advisorModel)) return null;
 
-    let best = null;
-    let bestPriority = Infinity;
-    let bestUsage = Infinity;
+    let bestNormalPriority = Infinity;
+    let bestCreditPriority = Infinity;
+    /** @type {Array<{account: Record<string, any>, priority: number, usage: number, tier: 'free'|'paid', credit: boolean}>} */
+    const fallbacks = [];
     for (const account of this.accounts) {
-      if (exclude?.has(account.index) || !codexCreditsAvailable(account)) continue;
-      const fallback = !this._isAvailable(account, model, advisorModel);
-      const tier = fallback ? this.fallbackTier(account, model, advisorModel) : null;
-      if (fallback && !tier) continue;
-      const paid = tier === 'paid';
+      if (exclude?.has(account.index) || !canServeProvider(account, provider)) continue;
       const priority = account.priority || 0;
-      const usage = this._maxUtilization(account, model);
-      const outranks = priority < bestPriority || (priority === bestPriority && usage < bestUsage);
-      if (!best || (paid === best.paid ? outranks : paid)) {
-        best = { account, paid, fallback };
-        bestPriority = priority;
-        bestUsage = usage;
+      if (this._isAvailable(account, model, advisorModel)) {
+        if (priority < bestNormalPriority) bestNormalPriority = priority;
+        continue;
       }
+      const tier = this.fallbackTier(account, model, advisorModel);
+      if (!tier) continue;
+      const credit = codexCreditsAvailable(account);
+      if (credit && priority < bestCreditPriority) bestCreditPriority = priority;
+      fallbacks.push({ account, priority, usage: this._maxUtilization(account, model), tier, credit });
     }
-    return best;
+    if (bestCreditPriority === Infinity || bestNormalPriority <= bestCreditPriority) return null;
+
+    const freeCandidates = fallbacks.filter(c => c.tier === 'free' && c.priority <= bestCreditPriority);
+    const pool = freeCandidates.length
+      ? freeCandidates
+      : fallbacks.filter(c => c.tier === 'paid' && c.credit && c.priority === bestCreditPriority);
+    if (!pool.length) return null;
+
+    let best = pool[0];
+    for (let i = 1; i < pool.length; i++) {
+      const c = pool[i];
+      if (c.priority < best.priority || (c.priority === best.priority && c.usage < best.usage)) best = c;
+    }
+    const serving = this._servingFallback(pool.map(c => c.account), model, advisorModel, provider);
+    const account = serving && (serving.priority || 0) === best.priority ? serving : best.account;
+    return { account, paid: !freeCandidates.length };
   }
 
   /**
