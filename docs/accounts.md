@@ -14,6 +14,8 @@ The browser is sent back to a listener on this machine, so it has to run here. O
 
 Run it once per account. You can add accounts while the server is running — press **R** in the TUI to reload.
 
+A server that runs with no terminal can take the sign-in from its browser dashboard instead: **Add account** there shows the sign-in link, takes the pasted code, and saves the account into the config file the running server reads. It adds Claude logins only. See [Status dashboard (browser)](usage.md#status-dashboard-browser).
+
 If the profile cannot be identified, login stops without adding a placeholder
 account. Retry after confirming the credential is valid, or pass
 `teamclaude login --name <name>` to add it without profile detection. A
@@ -151,7 +153,7 @@ teamclaude routing <name> --check  # test the proxy the account already has
 
 `teamclaude accounts` reads the profile, and first renews a token about to expire, only for Claude logins. Those are Anthropic's endpoints, so a Codex account's tokens and a [third-party backend](#third-party-backend-accounts)'s key are never sent there: those rows are listed as `Codex` and `third-party backend`. `teamclaude api <path>` likewise resolves a path against the account's own host: `https://chatgpt.com` for a Codex login, `upstream` for a backend. With no `--account` it uses the first Claude login, or the first Codex login for an absolute `https://chatgpt.com/…` URL; an absolute URL on a provider's own host is refused when no login of that provider is configured. Any other absolute URL is used as given, so name the account with `--account`.
 
-Rename while the server runs: an API-key account's saved quota readings are matched by name, so a rename made with the server stopped loses them on the next start. Sessions launched with `TC_ACCT=<old name>` pin by name and need relaunching with the new one.
+A rename keeps quota readings, and an account removed and added back as a new entry starts with none. The first start after upgrading can still match them by name. Sessions launched with `TC_ACCT=<old name>` pin by name and need relaunching with the new one.
 
 `login`, `import`, `enable`, `disable`, `priority`, `rename` and `routing` notify a running server to reload, so credential, priority, enable/disable, name and routing changes are picked up live; the same reload (POST `/teamclaude/reload`, or **R** in the TUI) also applies hand edits to an account's `upstream`/`modelMap`. Account **removals** made on disk (`teamclaude remove` from another shell, or a hand edit) are applied by the same reload: a running account whose entry is gone from the file is dropped from the fleet, and the reload reports how many it added and how many it removed. An account added in the TUI is safe during the moment between its addition and its save — a reload that reads the file first leaves it alone rather than treating the missing row as a removal. Removing one from the TUI or through the [MCP endpoint](usage.md#mcp-endpoint)'s `remove_account` takes effect at once.
 
@@ -832,6 +834,10 @@ machine that name it in `Host`, as the MCP endpoint does.
 
 The account is named as for `teamclaude switch`. Grant ids come from the list
 and stay in memory only, like the panel's.
+
+The browser dashboard's **spend reset** button on an account card drives these
+routes: a read, a confirmation, then the spend. See
+[Status dashboard (browser)](usage.md#status-dashboard-browser).
 
 ### Spending a Claude reset automatically
 
