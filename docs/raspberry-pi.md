@@ -13,7 +13,7 @@ teamclaude --version
 In your existing config, set the top-level `"autoUpdate": false` so background updates leave the fork installed. To enable the automatic budget, set `"codexCredits": true` on the desired Codex OAuth account in `accounts`. Keep the adjacent state file to retain your budget history. [Codex credit budget](quota.md#codex-credit-budget)
 
 ```sh
-npm install -g --ignore-scripts https://github.com/5pecia1/teamclaude/releases/download/v1.1.32-codex.1/teamclaude-1.1.32-codex.1.tgz &&
+npm install -g --ignore-scripts https://github.com/5pecia1/teamclaude/releases/download/v1.1.33-codex.1/teamclaude-1.1.33-codex.1.tgz &&
 systemctl --user restart teamclaude.service
 ```
 
@@ -21,10 +21,10 @@ Run `teamclaude status --json` to check the running version and `teamclaude atta
 
 ## Roll back
 
-Restore the account's previous `codexCredits` setting if you changed it. Reinstall the version you recorded before the update. This example uses upstream `1.1.32`.
+Restore the account's previous `codexCredits` setting if you changed it. Reinstall the version you recorded before the update. This example uses upstream `1.1.33`.
 
 ```sh
-npm install -g --ignore-scripts @karpeleslab/teamclaude@1.1.32 &&
+npm install -g --ignore-scripts @karpeleslab/teamclaude@1.1.33 &&
 systemctl --user restart teamclaude.service
 ```
 
